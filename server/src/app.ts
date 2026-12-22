@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Express } from 'express';
 import { errorHandler, HttpError } from './middleware/errorHandler.js';
+import { createAskRouter, type AskRouterOptions } from './routes/ask.js';
 import { createAuthRouter, type AuthRouterOptions } from './routes/auth.js';
 import { createChatRouter, type ChatRouterOptions } from './routes/chat.js';
 import { healthRouter } from './routes/health.js';
@@ -23,6 +24,7 @@ export interface CreateAppOptions {
   matches?: MatchesRouterOptions;
   predictions?: PredictionsRouterOptions;
   chat?: ChatRouterOptions;
+  ask?: AskRouterOptions;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -56,6 +58,10 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
   if (options.chat) {
     app.use('/api/matches', createChatRouter(options.chat));
+  }
+
+  if (options.ask) {
+    app.use('/api/matches', createAskRouter(options.ask));
   }
 
   // Unknown API routes return JSON 404 (never index.html)

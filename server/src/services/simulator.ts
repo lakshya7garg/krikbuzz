@@ -12,6 +12,7 @@ import { HttpError } from '../middleware/errorHandler.js';
 import { Ball, type IBall } from '../models/Ball.js';
 import { Match, type MatchDocument, type TeamInfo } from '../models/Match.js';
 import type { BallBroadcastEvent, MatchBus } from '../ws/bus.js';
+import type { CommentaryService } from './commentaryService.js';
 import {
   getLeaderboard,
   lockOverPredictions,
@@ -27,6 +28,7 @@ export interface SimulatorOptions {
   teamA?: TeamInfo;
   teamB?: TeamInfo;
   title?: string;
+  commentary?: CommentaryService;
 }
 
 export interface SimulateTickResult {
@@ -43,6 +45,7 @@ export class MatchSimulator {
   private readonly teamA: TeamInfo;
   private readonly teamB: TeamInfo;
   private readonly title: string;
+  private readonly commentary?: CommentaryService;
 
   private timer: NodeJS.Timeout | null = null;
   private running = false;
@@ -59,6 +62,7 @@ export class MatchSimulator {
     this.teamA = options.teamA ?? DEMO_TEAM_A;
     this.teamB = options.teamB ?? DEMO_TEAM_B;
     this.title = options.title ?? `${this.teamA.name} vs ${this.teamB.name}`;
+    this.commentary = options.commentary;
   }
 
   /**
@@ -397,6 +401,17 @@ export class MatchSimulator {
       }
 
       this.bus.publish(match.matchId, ballEvent);
+
+      // Fire-and-forget AI commentary enrichment (never blocks ball broadcast)
+      if (this.commentary) {
+        void this.commentary.enrichBallInBackground({
+          matchId: match.matchId,
+          seq: ballDoc.seq,
+          cycle: nextCycle,
+          factsHash,
+          facts,
+        });
+      }
 
       if (delivery.isEndOfOver) {
         const settled = await settleOverPredictions(

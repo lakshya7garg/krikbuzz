@@ -45,6 +45,10 @@ export function keywordClassifyAsk(question: string, playerNames: string[]): Ask
     }
     return { intent: 'batter_stats', playerName: matchedPlayer };
   }
+  // Question asking about an unknown player's runs/stats (e.g. "How many runs did Virat Kohli score?")
+  if (/\b(did|has)\s+[a-z]+\b.*\b(score|runs|wickets|take|bowl|stats|figures)\b/i.test(q)) {
+    return { intent: 'unknown' };
+  }
   if (/\b(score|wickets|overs|how many runs)\b/i.test(q)) {
     return { intent: 'score' };
   }

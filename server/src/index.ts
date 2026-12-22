@@ -7,6 +7,10 @@ import { connectDB, disconnectDB } from './config/db.js';
 import { validateEnv } from './config/env.js';
 import { DEMO_MATCH_ID } from './domain/t20Script.js';
 import { seedAdminFromEnv } from './services/authService.js';
+import { CommentaryService } from './services/commentaryService.js';
+import { HttpLLMProvider } from './services/llm/httpProvider.js';
+import { MockLLMProvider } from './services/llm/mockProvider.js';
+import type { LLMProvider } from './services/llm/provider.js';
 import { MatchSimulator } from './services/simulator.js';
 import { InProcessBus } from './ws/bus.js';
 import { attachWebSocketHub } from './ws/hub.js';
@@ -23,14 +27,28 @@ async function start(): Promise<void> {
   await connectDB(env.MONGODB_URI);
   await seedAdminFromEnv(env.ADMIN_EMAIL, env.ADMIN_PASSWORD);
 
+  const hasLlmKey = Boolean(env.LLM_API_KEY);
+  const llm: LLMProvider = env.LLM_API_KEY
+    ? new HttpLLMProvider({
+        provider: env.LLM_PROVIDER === 'groq' ? 'groq' : 'gemini',
+        apiKey: env.LLM_API_KEY,
+        model: env.LLM_MODEL,
+      })
+    : new MockLLMProvider();
+
   // In-process event bus (Phase 4 subscribes the WS hub; Phase 9 G1 swaps for Redis)
   const bus = new InProcessBus();
+  const commentaryService = new CommentaryService({ bus, llm, hasLlmKey });
   const demoSimulator = new MatchSimulator({
     bus,
     matchId: DEMO_MATCH_ID,
     intervalMs: env.SIM_INTERVAL_MS,
+    commentary: commentaryService,
   });
   await demoSimulator.start();
+  if (hasLlmKey) {
+    void commentaryService.warmDemoScriptCache();
+  }
 
   const simulators = new Map<string, MatchSimulator>([[DEMO_MATCH_ID, demoSimulator]]);
 
@@ -49,6 +67,13 @@ async function start(): Promise<void> {
     chat: {
       jwtSecret: env.JWT_SECRET,
       bus,
+      llm,
+      hasLlmKey,
+    },
+    ask: {
+      jwtSecret: env.JWT_SECRET,
+      llm,
+      hasLlmKey,
     },
   });
   const server = http.createServer(app);
@@ -70,6 +95,7 @@ async function start(): Promise<void> {
     console.log(`[server] Received ${signal}, shutting down gracefully...`);
 
     demoSimulator.stop();
+    commentaryService.stop();
 
     wss.close(() => {
       console.log('[ws] WebSocket hub closed.');
