@@ -45,7 +45,10 @@ async function start(): Promise<void> {
     },
   });
   const server = http.createServer(app);
-  const wss = attachWebSocketHub(server);
+  const wss = attachWebSocketHub(server, {
+    bus,
+    getLastPublishedSeq: (id) => simulators.get(id)?.getLastPublishedSeq(),
+  });
 
   server.listen(env.PORT, () => {
     console.log(`[server] Krikbuzz Live listening on port ${env.PORT} (${env.NODE_ENV})`);

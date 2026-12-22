@@ -32,6 +32,72 @@ export interface BallBroadcastEvent {
   createdAt: string;
 }
 
+export interface CommentaryBroadcastEvent {
+  type: 'commentary';
+  matchId: string;
+  seq: number;
+  cycle: number;
+  text: string;
+  cached: boolean;
+}
+
+export interface PredictionLockedEvent {
+  type: 'prediction_locked';
+  matchId: string;
+  cycle: number;
+  innings: 1 | 2;
+  over: number;
+  lockedAt: string;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  userId: string;
+  name: string;
+  points: number;
+  predictions: number;
+  exactHits: number;
+  nearHits: number;
+}
+
+export interface LeaderboardBroadcastEvent {
+  type: 'leaderboard';
+  matchId: string;
+  scope: 'all_cycles';
+  settledOver: {
+    cycle: number;
+    innings: 1 | 2;
+    over: number;
+    actualRuns: number | null;
+    actualBucket: string | null;
+  };
+  leaderboard: LeaderboardEntry[];
+}
+
+export interface ChatBroadcastEvent {
+  type: 'chat';
+  matchId: string;
+  id: string;
+  userId: string;
+  userName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface InningsSummaryBroadcastEvent {
+  type: 'innings_summary';
+  matchId: string;
+  cycle: number;
+  innings: 1 | 2;
+  highlights: string[];
+  snapshot: {
+    runs: number;
+    wickets: number;
+    overs: string;
+    runRate: number;
+  };
+}
+
 export interface CycleStartedEvent {
   type: 'cycle_started';
   matchId: string;
@@ -39,7 +105,14 @@ export interface CycleStartedEvent {
   firstSeq: number;
 }
 
-export type MatchBusEvent = BallBroadcastEvent | CycleStartedEvent;
+export type MatchBusEvent =
+  | BallBroadcastEvent
+  | CommentaryBroadcastEvent
+  | PredictionLockedEvent
+  | LeaderboardBroadcastEvent
+  | ChatBroadcastEvent
+  | InningsSummaryBroadcastEvent
+  | CycleStartedEvent;
 
 export type MatchBusHandler = (event: MatchBusEvent) => void;
 
@@ -50,7 +123,7 @@ export interface MatchBus {
 
 /**
  * Single-instance in-memory event bus.
- * Can be swapped for a Redis pub/sub implementation behind the same MatchBus interface (G1).
+ * Can be swapped for a Redis pub/sub implementation behind the same MatchBus interface.
  */
 export class InProcessBus implements MatchBus {
   private readonly rooms = new Map<string, Set<MatchBusHandler>>();
