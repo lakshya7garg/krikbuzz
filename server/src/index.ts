@@ -46,6 +46,10 @@ async function start(): Promise<void> {
     predictions: {
       jwtSecret: env.JWT_SECRET,
     },
+    chat: {
+      jwtSecret: env.JWT_SECRET,
+      bus,
+    },
   });
   const server = http.createServer(app);
   const wss = attachWebSocketHub(server, {
