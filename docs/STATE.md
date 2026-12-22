@@ -15,7 +15,7 @@
 - [x] PART 2: Predictions and leaderboard (Phase 6)
 - [x] PART 3: Chat (Phase 7)
 - [x] PART 4: AI (Phase 8)
-- [ ] PART 5: Design system and match screen (Phase 5)
+- [x] PART 5: Design system and match screen (Phase 5)
 - [ ] PART 6: Feature panels
 - [ ] PART 7: Hardening
 - [ ] PART 8: Extras (G2 + PWA)

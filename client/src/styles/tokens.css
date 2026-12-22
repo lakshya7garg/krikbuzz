@@ -2,10 +2,10 @@
   /* Core palette — "scorebook that wakes up" */
   --paper: #F6F8F7;
   --surface: #FFFFFF;
-  --surface-subtle: #EDF1EF;
+  --surface-subtle: #EAEFED;
   --ink: #14213D;
   --ink-muted: #4A5568;
-  --border: #D5DDD9;
+  --border: #CFD8D3;
   --pitch: #1F6F50;
   --four: #2455E6;
   --six: #6B2FD6;
@@ -20,8 +20,8 @@
   --space-2: 0.5rem;
   --space-3: 0.75rem;
   --space-4: 1rem;
+  --space-5: 1.25rem;
   --space-6: 1.5rem;
-  --space-8: 2rem;
   --radius-sm: 6px;
-  --radius-md: 10px;
+  --radius-md: 8px;
 }
