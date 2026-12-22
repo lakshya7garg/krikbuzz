@@ -1,6 +1,7 @@
 import { deriveScoreboard, getOpenPredictionWindow, type Scoreboard } from '../domain/scoreboard.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { Ball, type IBall } from '../models/Ball.js';
+import { InningsSummary } from '../models/InningsSummary.js';
 import { Match, type IMatch } from '../models/Match.js';
 
 export interface MatchSummaryResponse {
@@ -111,9 +112,10 @@ export async function getMatchState(matchId: string): Promise<MatchStateResponse
     throw new HttpError(404, 'MATCH_NOT_FOUND', `Match '${matchId}' not found.`);
   }
 
-  const [cycleBalls, latestBall] = await Promise.all([
+  const [cycleBalls, latestBall, summaries] = await Promise.all([
     Ball.find({ matchId, cycle: match.currentCycle }).sort({ seq: 1 }).lean(),
     Ball.findOne({ matchId }).sort({ seq: -1 }).select({ seq: 1 }).lean(),
+    InningsSummary.find({ matchId, cycle: match.currentCycle }).sort({ innings: -1 }).lean(),
   ]);
 
   const scoreboard = deriveScoreboard(cycleBalls, {
@@ -141,7 +143,7 @@ export async function getMatchState(matchId: string): Promise<MatchStateResponse
       closedInnings: match.closedInnings,
       closedThroughOver: match.closedThroughOver,
     }),
-    summaries: [], // Populated in Phase 9 (G2)
+    summaries,
   };
 }
 

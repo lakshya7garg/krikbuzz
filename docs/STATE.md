@@ -18,7 +18,7 @@
 - [x] PART 5: Design system and match screen (Phase 5)
 - [x] PART 6: Feature panels
 - [x] PART 7: Hardening
-- [ ] PART 8: Extras (G2 + PWA)
+- [x] PART 8: Extras (G2 + PWA)
 
 ## Notes & Decisions
 - `mongodb-memory-server` pinned to `7.0.14` in `testDb.ts` (8.3.16 fails with Windows DLL exit code 3221225785).

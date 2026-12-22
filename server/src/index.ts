@@ -44,6 +44,7 @@ async function start(): Promise<void> {
     matchId: DEMO_MATCH_ID,
     intervalMs: env.SIM_INTERVAL_MS,
     commentary: commentaryService,
+    llm,
   });
   await demoSimulator.start();
   if (hasLlmKey) {

@@ -13,6 +13,8 @@ import { Ball, type IBall } from '../models/Ball.js';
 import { Match, type MatchDocument, type TeamInfo } from '../models/Match.js';
 import type { BallBroadcastEvent, MatchBus } from '../ws/bus.js';
 import type { CommentaryService } from './commentaryService.js';
+import { generateAndPublishInningsSummary } from './inningsSummaryService.js';
+import type { LLMProvider } from './llm/provider.js';
 import {
   getLeaderboard,
   lockOverPredictions,
@@ -29,6 +31,7 @@ export interface SimulatorOptions {
   teamB?: TeamInfo;
   title?: string;
   commentary?: CommentaryService;
+  llm?: LLMProvider;
 }
 
 export interface SimulateTickResult {
@@ -46,6 +49,7 @@ export class MatchSimulator {
   private readonly teamB: TeamInfo;
   private readonly title: string;
   private readonly commentary?: CommentaryService;
+  private readonly llm?: LLMProvider;
 
   private timer: NodeJS.Timeout | null = null;
   private running = false;
@@ -63,6 +67,7 @@ export class MatchSimulator {
     this.teamB = options.teamB ?? DEMO_TEAM_B;
     this.title = options.title ?? `${this.teamA.name} vs ${this.teamB.name}`;
     this.commentary = options.commentary;
+    this.llm = options.llm;
   }
 
   /**
@@ -434,6 +439,17 @@ export class MatchSimulator {
             actualBucket: settled.actualBucket,
           },
           leaderboard,
+        });
+      }
+
+      if (delivery.isEndOfInnings && this.llm) {
+        void generateAndPublishInningsSummary({
+          matchId: match.matchId,
+          cycle: nextCycle,
+          innings: delivery.innings,
+          oversLimit: match.oversLimit,
+          llm: this.llm,
+          bus: this.bus,
         });
       }
 
