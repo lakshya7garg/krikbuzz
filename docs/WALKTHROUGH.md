@@ -109,3 +109,32 @@ One Node/Express HTTP server hosts the REST API (`/api/*`), attaches a raw `ws` 
    - `GET /api/matches/:id/state` — returns match info, `cycle`, `lastPublishedSeq`, `scoreboard`, and `openPrediction`.
    - `GET /api/matches/:id/balls?since=` — validates `since` (`400` on negative/non-integer), returns `404` for unknown match, returns ordered retained balls with `seq > since`, plus `oldestRetainedSeq` and `truncated` when the client asks before the 6-hour retention window.
    - `POST /api/matches/:id/simulate` — gated by `requireAuth` (`401`) and `requireRole('admin')` (`403`), advances one tick via the shared mutex.
+
+---
+
+## Phase 4 (Part 1): WebSocket Hub & Reconnect Replay
+
+- **Subscribe-then-replay (`server/src/ws/hub.ts`):** When a client connects with `?since=N`, the socket joins the room and buffers live `MatchBus` events *before* querying MongoDB in batches of 200. After DB replay finishes, buffered balls with `seq > lastSentSeq` are flushed in order and duplicates (`seq <= lastSentSeq`) are dropped, ending with `replay_complete`.
+- **Omitted `since` watermark:** Never reads `match.lastSeq` (which is `$inc`'d before the ball is saved). Uses `lastPublishedSeq` from the last saved/published ball so an in-flight ball is never skipped.
+- **One-time serialization & backpressure:** Each live event is `JSON.stringify`'d once per room broadcast. Buffers are capped (`500` events) and slow sockets exceeding `1 MB` `bufferedAmount` are closed (`1011`).
+
+## Phase 6 (Part 2): Predictions & Cross-Cycle Leaderboard
+
+- **Pre-ball over lock (`simulator.ts`):** Before the first delivery of over `k` is saved or broadcast, `closeOverBeforeBall()` updates `Match.closedThroughOver`, locks pending `Prediction` docs, and emits `prediction_locked`. No background task race is possible.
+- **Settlement & voiding (`predictionService.ts`):** On over end, `settleOverPredictions()` idempotently scores `pending` picks (`10` exact, `3` neighbour, `0` miss) using total runs including extras. Early innings end (all out / target chased) marks unbowled overs as `void`.
+- **Leaderboard:** Aggregates `status: 'scored'` across all cycles with a stable tie-break (`points`, `exactHits`, `nearHits`, `predictions`, `name`, `userId`).
+
+## Phase 7 (Part 3): Fan Chat & Moderation
+
+- **Rate limit:** Sliding-window `5` messages / `10 s` per user (`429` with `Retry-After`).
+- **Two-stage moderation (`moderationService.ts`):** Instant local filter (English, Hindi, Hinglish, leetspeak/letter-swap normalization), followed by `LLMProvider.moderateText` with a `2 s` timeout. If the LLM times out or no key is set, the local word list decides. Blocked messages return `422` and are never saved or broadcast.
+
+## Phase 8 (Part 4): Grounded AI Commentary & Ask
+
+- **Non-blocking commentary (`commentaryService.ts`):** Balls broadcast immediately with `templateLine`. Background enrichment checks `CommentaryCache` by SHA-256 `factsHash`, validates that every number in any generated line exists in the ball facts, updates `Ball`, and pushes `{"type":"commentary","seq",...}`.
+- **Ask the match (`askService.ts`):** Bearer-authenticated + rate-limited. The LLM only returns `{ intent, playerName }` validated with Zod (keyword fallback if down). Answers are computed from MongoDB current-cycle balls and formatted from templates; unknown players, predictions, and prompt injections return a polite refusal.
+
+## Phases 5, 6 & 7 (Parts 5–7): UI & Hardening
+
+- **"Scorebook that wakes up":** Paper `#F6F8F7`, ink `#14213D`, pitch `#1F6F50`, tabular `Barlow Semi Condensed` scores, `Figtree` text, signature `OverStrip`, 1.5 s `FOUR`/`SIX`/`WICKET` colour flood + word badge (skipped during replays), `prefers-reduced-motion`, vibration toggle, `aria-live="polite"`, mobile bottom tabs at `360 px`, and 2-column desktop layout.
+- **Hardening:** Security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), configurable CORS, `100 kb` JSON body limit, no secrets in logs, and graceful shutdown.

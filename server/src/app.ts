@@ -20,6 +20,7 @@ export const defaultClientDistPath = path.resolve(__dirname, '../../client/dist'
 
 export interface CreateAppOptions {
   clientDistPath?: string;
+  corsOrigin?: string;
   auth?: AuthRouterOptions;
   matches?: MatchesRouterOptions;
   predictions?: PredictionsRouterOptions;
@@ -30,14 +31,31 @@ export interface CreateAppOptions {
 export function createApp(options: CreateAppOptions = {}): Express {
   const app = express();
   const clientDistPath = options.clientDistPath ?? defaultClientDistPath;
+  const allowedOrigins = (options.corsOrigin ?? process.env.CORS_ORIGIN ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
 
   app.disable('x-powered-by');
   app.use(express.json({ limit: '100kb' }));
 
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+
+    const origin = req.headers.origin;
+    if (origin && (allowedOrigins.includes(origin) || allowedOrigins.includes('*'))) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
     next();
   });
 
