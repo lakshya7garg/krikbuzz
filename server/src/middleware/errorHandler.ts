@@ -22,6 +22,15 @@ function isMalformedJsonError(err: unknown): boolean {
   );
 }
 
+function isMongoDuplicateKeyError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code?: unknown }).code === 11000
+  );
+}
+
 export function errorHandler(
   err: unknown,
   _req: Request,
@@ -47,6 +56,16 @@ export function errorHandler(
       error: {
         code: 'INVALID_JSON',
         message: 'Request body must be valid JSON.',
+      },
+    });
+    return;
+  }
+
+  if (isMongoDuplicateKeyError(err)) {
+    res.status(409).json({
+      error: {
+        code: 'DUPLICATE_KEY',
+        message: 'A record with this unique value already exists.',
       },
     });
     return;

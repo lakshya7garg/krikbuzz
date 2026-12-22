@@ -19,9 +19,18 @@ const envSchema = z.object({
       (uri) => uri.startsWith('mongodb://') || uri.startsWith('mongodb+srv://'),
       'MONGODB_URI must start with mongodb:// or mongodb+srv://',
     ),
-  JWT_SECRET: optionalString,
-  ADMIN_EMAIL: optionalString,
-  ADMIN_PASSWORD: optionalString,
+  JWT_SECRET: z
+    .string({ required_error: 'JWT_SECRET is required' })
+    .trim()
+    .min(16, 'JWT_SECRET must be at least 16 characters'),
+  JWT_EXPIRES_IN: z.string().trim().min(1).default('7d'),
+  ADMIN_EMAIL: z
+    .string({ required_error: 'ADMIN_EMAIL is required' })
+    .trim()
+    .email('ADMIN_EMAIL must be a valid email address'),
+  ADMIN_PASSWORD: z
+    .string({ required_error: 'ADMIN_PASSWORD is required' })
+    .min(6, 'ADMIN_PASSWORD must be at least 6 characters'),
   SIM_INTERVAL_MS: z.coerce.number().int().min(500).max(3000).default(2500),
   BALL_RETENTION_HOURS: z.coerce.number().min(1).max(168).default(6),
   LLM_API_KEY: optionalString,
