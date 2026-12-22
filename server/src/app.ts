@@ -1,0 +1,60 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express, { type Express } from 'express';
+import { errorHandler, HttpError } from './middleware/errorHandler.js';
+import { healthRouter } from './routes/health.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export const defaultClientDistPath = path.resolve(__dirname, '../../client/dist');
+
+export interface CreateAppOptions {
+  clientDistPath?: string;
+}
+
+export function createApp(options: CreateAppOptions = {}): Express {
+  const app = express();
+  const clientDistPath = options.clientDistPath ?? defaultClientDistPath;
+
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '100kb' }));
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  // API routes
+  app.use('/api', healthRouter);
+
+  // Unknown API routes return JSON 404 (never index.html)
+  app.use('/api', (_req, _res, next) => {
+    next(new HttpError(404, 'NOT_FOUND', 'API route not found.'));
+  });
+
+  // Built client static assets + SPA fallback
+  const indexHtmlPath = path.join(clientDistPath, 'index.html');
+  if (fs.existsSync(indexHtmlPath)) {
+    app.use(express.static(clientDistPath));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        next(new HttpError(404, 'NOT_FOUND', 'Route not found.'));
+        return;
+      }
+      res.sendFile(indexHtmlPath);
+    });
+  } else {
+    app.use((_req, _res, next) => {
+      next(new HttpError(404, 'NOT_FOUND', 'Client build not found. Run npm run build first.'));
+    });
+  }
+
+  // Central error handler (no stack traces leaked to clients)
+  app.use(errorHandler);
+
+  return app;
+}
