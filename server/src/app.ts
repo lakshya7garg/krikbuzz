@@ -3,7 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Express } from 'express';
 import { errorHandler, HttpError } from './middleware/errorHandler.js';
+import { createAuthRouter, type AuthRouterOptions } from './routes/auth.js';
 import { healthRouter } from './routes/health.js';
+import { createMatchesRouter, type MatchesRouterOptions } from './routes/matches.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,6 +14,8 @@ export const defaultClientDistPath = path.resolve(__dirname, '../../client/dist'
 
 export interface CreateAppOptions {
   clientDistPath?: string;
+  auth?: AuthRouterOptions;
+  matches?: MatchesRouterOptions;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -30,6 +34,14 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
   // API routes
   app.use('/api', healthRouter);
+
+  if (options.auth) {
+    app.use('/api/auth', createAuthRouter(options.auth));
+  }
+
+  if (options.matches) {
+    app.use('/api/matches', createMatchesRouter(options.matches));
+  }
 
   // Unknown API routes return JSON 404 (never index.html)
   app.use('/api', (_req, _res, next) => {

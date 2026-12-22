@@ -5,6 +5,10 @@ import dotenv from 'dotenv';
 import { createApp } from './app.js';
 import { connectDB, disconnectDB } from './config/db.js';
 import { validateEnv } from './config/env.js';
+import { DEMO_MATCH_ID } from './domain/t20Script.js';
+import { seedAdminFromEnv } from './services/authService.js';
+import { MatchSimulator } from './services/simulator.js';
+import { InProcessBus } from './ws/bus.js';
 import { attachWebSocketHub } from './ws/hub.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -17,8 +21,29 @@ dotenv.config();
 async function start(): Promise<void> {
   const env = validateEnv();
   await connectDB(env.MONGODB_URI);
+  await seedAdminFromEnv(env.ADMIN_EMAIL, env.ADMIN_PASSWORD);
 
-  const app = createApp();
+  // In-process event bus (Phase 4 subscribes the WS hub; Phase 9 G1 swaps for Redis)
+  const bus = new InProcessBus();
+  const demoSimulator = new MatchSimulator({
+    bus,
+    matchId: DEMO_MATCH_ID,
+    intervalMs: env.SIM_INTERVAL_MS,
+  });
+  await demoSimulator.start();
+
+  const simulators = new Map<string, MatchSimulator>([[DEMO_MATCH_ID, demoSimulator]]);
+
+  const app = createApp({
+    auth: {
+      jwtSecret: env.JWT_SECRET,
+      jwtExpiresIn: env.JWT_EXPIRES_IN,
+    },
+    matches: {
+      jwtSecret: env.JWT_SECRET,
+      simulators,
+    },
+  });
   const server = http.createServer(app);
   const wss = attachWebSocketHub(server);
 
@@ -33,6 +58,8 @@ async function start(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[server] Received ${signal}, shutting down gracefully...`);
+
+    demoSimulator.stop();
 
     wss.close(() => {
       console.log('[ws] WebSocket hub closed.');

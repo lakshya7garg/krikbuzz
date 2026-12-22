@@ -46,3 +46,66 @@ One Node/Express HTTP server hosts the REST API (`/api/*`), attaches a raw `ws` 
    - Vite dev server proxies `/api` and `/ws` to `http://localhost:3000` / `ws://localhost:3000`, matching production where everything shares one origin.
    - `tokens.css` defines the Krikbuzz palette and typography (`Barlow Semi Condensed` + `Figtree`) upfront, respecting `prefers-reduced-motion` and keyboard focus outlines.
    - The page checks `/api/health` and opens `/ws?matchId=demo&since=0` so you can verify both in one glance on the live URL.
+
+---
+
+## Phase 2: Auth and Roles (Part A)
+
+### Key pieces and why they are written this way
+
+1. **Email normalization & unique index (`server/src/models/User.ts`)**
+   - `email` is trimmed and lowercased both in the Mongoose schema and in `authService.ts`, backed by a unique index `{ email: 1 }`.
+   - `passwordHash` has `select: false` so normal queries can never accidentally return it. Only `loginUser()` explicitly opts in with `.select('+passwordHash')`.
+   - Passwords require a minimum of **6 characters** (simple test accounts work), hashed with `bcryptjs` (10 salt rounds).
+
+2. **Server-enforced roles & mass-assignment protection (`server/src/routes/auth.ts`, `services/authService.ts`)**
+   - Zod strips unknown keys from `POST /api/auth/signup`, and `signupUser()` hardcodes `role: 'fan'`. Even if a client sends `{"role":"admin"}`, they become a `fan`.
+   - `seedAdminFromEnv()` runs idempotently at startup using `ADMIN_EMAIL` and `ADMIN_PASSWORD`. Re-running it never duplicates the admin account.
+
+3. **Stateless JWT & role middleware (`server/src/middleware/auth.ts`)**
+   - Tokens carry `{ sub: userId, role }` with an expiry (`JWT_EXPIRES_IN`, default `7d`).
+   - `createRequireAuth()` handles missing headers, bad signatures, and expired tokens cleanly, returning HTTP `401` in `{ error: { code, message } }`.
+   - `requireRole('admin')` enforces role checks on the server and returns HTTP `403` for fans.
+
+4. **Rate limiting (`server/src/middleware/rateLimit.ts`)**
+   - Sliding-window in-memory limiter (default 20 requests / 60 s per IP on signup/login), returning HTTP `429` with `Retry-After`.
+   - Cleans up stale keys opportunistically so the map cannot grow unbounded.
+
+---
+
+## Phase 3: Data Core, Simulator, and Match REST API (Parts B–D)
+
+### Key pieces and why they are written this way
+
+1. **Pure scoreboard derivation (`server/src/domain/scoreboard.ts`)**
+   - `deriveScoreboard(balls)` is a single pure function on the server (the client never recalculates the score — it renders what the server sends).
+   - Exact cricket rules:
+     - **Wide:** adds runs to team & bowler, **not** a legal ball, **not** a ball faced by the batter.
+     - **No-ball:** adds `1 + runsOffBat` to team & bowler, credits bat runs to the batter, **not** a legal ball (counts as a ball faced by the batter per cricket laws).
+     - **Bye / Leg-bye:** **is** a legal ball, adds runs to team total only (not credited to batter, not charged to bowler).
+     - **Wicket:** increments wickets; credited to the bowler for every dismissal except `run-out`.
+     - **Overs & Run Rate:** overs are `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`, run rate is rounded to 2 decimals (`(runs * 6) / legalBalls`).
+     - **Cricket ball label:** `formatBallLabel(over, ballInOver)` outputs `${over - 1}.${ballInOver}`, so the 4th ball of over 7 is `"6.4"`, not `"7.4"`.
+   - **Ball retention:** `balls` carries a MongoDB TTL index on `createdAt` (`expireAfterSeconds: 21600`, ~6 hours) so Atlas free-tier storage stays bounded while `matches.lastSeq` persists forever.
+
+2. **Deterministic seeded T20 script (`server/src/domain/t20Script.ts`)**
+   - Mulberry32 PRNG with fixed seed `20261222` generates the exact same T20 match every cycle (Innings 1: **174/7 in 20.0**, Innings 2: **180/2 in 17.0** — BLR wins by 8 wickets, finishing early).
+   - Because every delivery's `factsHash` repeats every cycle, Phase 8 AI commentary caching hits ~100% after Cycle 1.
+   - Instant template lines (`buildTemplateLine`) state only ball facts — no invented shot direction, fielding position, or match narrative.
+
+3. **Simulator & restart recovery (`server/src/services/simulator.ts`)**
+   - Uses chained `setTimeout` (never `setInterval`) so slow DB writes cannot stack overlapping ticks.
+   - A single-flight mutex (`tickInFlight`) is shared by the timer loop and admin `POST /api/matches/:id/simulate` — two simultaneous calls return one `200` and one `409 TICK_IN_FLIGHT`, never duplicating a `seq`.
+   - `seq` is allocated atomically via `$inc` on `Match.lastSeq` and **never resets** across innings, cycle rollovers, or 6-hour ball pruning.
+   - `lastPublishedSeq` is updated **after** the ball is saved (right before publishing to `ws/bus.ts`), so Phase 4's WS hub never uses the pre-save `match.lastSeq` as a watermark and never drops an in-flight ball.
+   - On restart, `recover()` reconciles `lastSeq = max(match.lastSeq, maxBall.seq)` and restores `currentCycle`, `currentInnings`, `closedThroughOver`, and `scriptCursor` from the latest saved ball.
+   - `closeOverBeforeBall()` runs **synchronously before** an over's first ball is saved or broadcast — ready for Phase 6 to lock predictions right there.
+
+4. **In-process event bus (`server/src/ws/bus.ts`)**
+   - `MatchBus` (`publish` / `subscribe`) decouples the simulator from WebSocket delivery. In Phase 3 nothing subscribes yet; Phase 4 attaches the raw `ws` hub, and Phase 9 (G1) can swap in Redis pub/sub behind the same interface.
+
+5. **Match REST endpoints (`server/src/routes/matches.ts`, `services/matchService.ts`)**
+   - `GET /api/matches` — lists matches with derived current-cycle scoreboards.
+   - `GET /api/matches/:id/state` — returns match info, `cycle`, `lastPublishedSeq`, `scoreboard`, and `openPrediction`.
+   - `GET /api/matches/:id/balls?since=` — validates `since` (`400` on negative/non-integer), returns `404` for unknown match, returns ordered retained balls with `seq > since`, plus `oldestRetainedSeq` and `truncated` when the client asks before the 6-hour retention window.
+   - `POST /api/matches/:id/simulate` — gated by `requireAuth` (`401`) and `requireRole('admin')` (`403`), advances one tick via the shared mutex.
