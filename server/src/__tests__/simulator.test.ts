@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSeededT20Script } from '../domain/t20Script.js';
 import { HttpError } from '../middleware/errorHandler.js';
 import { Ball } from '../models/Ball.js';
@@ -111,4 +111,52 @@ describe('MatchSimulator (Part C)', () => {
     const second = await sim.simulateTick();
     expect(second.ball.seq).toBe(2);
   });
+
+  it('keeps average tick gaps near SIM_INTERVAL_MS and under 3 s even with slow DB writes', async () => {
+    const bus = new InProcessBus();
+    const intervalMs = 2500;
+    const slowWriteMs = 650; // Without drift compensation, gaps would be ~3150 ms (> 3 s).
+
+    const originalCreate = Ball.create.bind(Ball);
+    const createSpy = vi.spyOn(Ball, 'create').mockImplementation(async (doc) => {
+      await new Promise((resolve) => setTimeout(resolve, slowWriteMs));
+      return originalCreate(doc);
+    });
+
+    const tickStarts: number[] = [];
+    const sim = new MatchSimulator({ bus, matchId: 'drift-test', seed: 11, oversLimit: 2, intervalMs });
+    const origTick = sim.simulateTick.bind(sim);
+    vi.spyOn(sim, 'simulateTick').mockImplementation(async () => {
+      tickStarts.push(Date.now());
+      return origTick();
+    });
+
+    try {
+      await sim.start();
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for 3 ticks')), 15_000);
+        const unsub = bus.subscribe('drift-test', (evt) => {
+          if (evt.type === 'ball' && evt.seq >= 3) {
+            clearTimeout(timeout);
+            unsub();
+            resolve();
+          }
+        });
+      });
+    } finally {
+      sim.stop();
+      createSpy.mockRestore();
+      vi.restoreAllMocks();
+    }
+
+    expect(tickStarts.length).toBeGreaterThanOrEqual(3);
+    const gap1 = tickStarts[1] - tickStarts[0];
+    const gap2 = tickStarts[2] - tickStarts[1];
+    const avgGap = (gap1 + gap2) / 2;
+
+    expect(gap1).toBeLessThan(3000);
+    expect(gap2).toBeLessThan(3000);
+    expect(avgGap).toBeGreaterThanOrEqual(2350);
+    expect(avgGap).toBeLessThan(2750);
+  }, 20_000);
 });

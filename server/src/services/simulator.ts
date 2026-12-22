@@ -43,6 +43,7 @@ export class MatchSimulator {
   private running = false;
   private tickInFlight = false;
   private lastPublishedSeq = 0;
+  private nextTickAt = 0;
 
   constructor(options: SimulatorOptions) {
     this.bus = options.bus;
@@ -142,12 +143,14 @@ export class MatchSimulator {
     if (this.running) return;
     await this.recover();
     this.running = true;
+    this.nextTickAt = Date.now() + this.intervalMs;
     this.scheduleNext();
     console.log(`[sim] Started matchId=${this.matchId} interval=${this.intervalMs}ms`);
   }
 
   stop(): void {
     this.running = false;
+    this.nextTickAt = 0;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
@@ -157,20 +160,29 @@ export class MatchSimulator {
 
   private scheduleNext(): void {
     if (!this.running) return;
+    // Schedule relative to planned start time so slow writes do not drift the average cadence.
+    const delay = Math.max(0, this.nextTickAt - Date.now());
     this.timer = setTimeout(async () => {
       if (!this.running) return;
       try {
         await this.simulateTick();
       } catch (err) {
         if (err instanceof HttpError && err.code === 'TICK_IN_FLIGHT') {
-          // Admin simulate ran at the exact same moment; next chained tick resumes normally.
+          // Admin simulate ran at the exact same moment; keep planned schedule.
         } else {
           console.error(`[sim] Tick failed for matchId=${this.matchId}:`, err);
         }
       } finally {
-        this.scheduleNext();
+        if (this.running) {
+          this.nextTickAt += this.intervalMs;
+          const now = Date.now();
+          if (this.nextTickAt < now - this.intervalMs) {
+            this.nextTickAt = now;
+          }
+          this.scheduleNext();
+        }
       }
-    }, this.intervalMs);
+    }, delay);
     this.timer.unref?.();
   }
 
