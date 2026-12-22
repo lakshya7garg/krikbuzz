@@ -1,8 +1,14 @@
 import { useState } from 'react';
+import { AdminControls } from './components/AdminControls';
+import { AskPanel } from './components/AskPanel';
+import { AuthModal } from './components/AuthModal';
 import { BallFeed } from './components/BallFeed';
+import { ChatPanel } from './components/ChatPanel';
 import { ConnectionBanner } from './components/ConnectionBanner';
 import { EmptyState } from './components/EmptyState';
+import { PredictionsPanel } from './components/PredictionsPanel';
 import { ScoreHeader } from './components/ScoreHeader';
+import { useAuth } from './hooks/useAuth';
 import { useMatchStream } from './hooks/useMatchStream';
 import { usePreferences } from './hooks/usePreferences';
 
@@ -10,18 +16,25 @@ type TabId = 'live' | 'predict' | 'chat' | 'ask';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('live');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  const { token, user, login, signup, logout } = useAuth();
   const { vibrateEnabled, toggleVibration, triggerVibration } = usePreferences();
 
   const {
     match,
     cycle,
     scoreboard,
+    openPrediction,
+    lockedOver,
     balls,
+    leaderboard,
+    chatMessages,
+    summaries,
     loading,
     error,
     wsStatus,
     activeMoment,
-    summaries,
     retry,
   } = useMatchStream('demo', (moment) => {
     triggerVibration(moment);
@@ -37,9 +50,28 @@ export default function App() {
           <span className="live-dot">Live</span>
         </div>
         <div className="topbar-actions">
-          <span className="score-matchup">Match: demo</span>
+          {user ? (
+            <>
+              <span className="score-matchup">
+                {user.name} ({user.role})
+              </span>
+              <button type="button" className="btn btn--secondary" onClick={logout}>
+                Sign out
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => setAuthModalOpen(true)}
+            >
+              Sign in
+            </button>
+          )}
         </div>
       </header>
+
+      <AdminControls matchId="demo" token={token} user={user} />
 
       <div className="score-sticky-wrap">
         <ConnectionBanner status={wsStatus} onRetry={retry} />
@@ -89,13 +121,32 @@ export default function App() {
             </div>
 
             {rightTab === 'predict' && (
-              <EmptyState kind="empty" title="Predictions" detail="Available in Part 6." />
+              <PredictionsPanel
+                matchId="demo"
+                token={token}
+                user={user}
+                openPrediction={openPrediction}
+                lockedOver={lockedOver}
+                leaderboard={leaderboard}
+                onRequireAuth={() => setAuthModalOpen(true)}
+              />
             )}
             {rightTab === 'chat' && (
-              <EmptyState kind="empty" title="Fan chat" detail="Available in Part 6." />
+              <ChatPanel
+                matchId="demo"
+                token={token}
+                user={user}
+                messages={chatMessages}
+                onRequireAuth={() => setAuthModalOpen(true)}
+              />
             )}
             {rightTab === 'ask' && (
-              <EmptyState kind="empty" title="Ask the match" detail="Available in Part 6." />
+              <AskPanel
+                matchId="demo"
+                token={token}
+                user={user}
+                onRequireAuth={() => setAuthModalOpen(true)}
+              />
             )}
           </section>
         </main>
@@ -122,6 +173,13 @@ export default function App() {
           </button>
         ))}
       </nav>
+
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onLogin={login}
+        onSignup={signup}
+      />
     </div>
   );
 }
