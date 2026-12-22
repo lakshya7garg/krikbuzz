@@ -137,7 +137,10 @@ export async function getMatchState(matchId: string): Promise<MatchStateResponse
     cycle: match.currentCycle,
     lastPublishedSeq,
     scoreboard,
-    openPrediction: getOpenPredictionWindow(scoreboard, match.oversLimit),
+    openPrediction: getOpenPredictionWindow(scoreboard, match.oversLimit, {
+      closedInnings: match.closedInnings,
+      closedThroughOver: match.closedThroughOver,
+    }),
     summaries: [], // Populated in Phase 9 (G2)
   };
 }

@@ -6,6 +6,10 @@ import { errorHandler, HttpError } from './middleware/errorHandler.js';
 import { createAuthRouter, type AuthRouterOptions } from './routes/auth.js';
 import { healthRouter } from './routes/health.js';
 import { createMatchesRouter, type MatchesRouterOptions } from './routes/matches.js';
+import {
+  createPredictionsRouter,
+  type PredictionsRouterOptions,
+} from './routes/predictions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,6 +20,7 @@ export interface CreateAppOptions {
   clientDistPath?: string;
   auth?: AuthRouterOptions;
   matches?: MatchesRouterOptions;
+  predictions?: PredictionsRouterOptions;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -41,6 +46,10 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
   if (options.matches) {
     app.use('/api/matches', createMatchesRouter(options.matches));
+  }
+
+  if (options.predictions) {
+    app.use('/api/matches', createPredictionsRouter(options.predictions));
   }
 
   // Unknown API routes return JSON 404 (never index.html)

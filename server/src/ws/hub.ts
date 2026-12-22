@@ -265,7 +265,10 @@ export function attachWebSocketHub(
             cycle: match.currentCycle,
             lastSeq: watermark,
             scoreboard,
-            openPrediction: getOpenPredictionWindow(scoreboard, match.oversLimit),
+            openPrediction: getOpenPredictionWindow(scoreboard, match.oversLimit, {
+              closedInnings: match.closedInnings,
+              closedThroughOver: match.closedThroughOver,
+            }),
           }),
         );
       } else {

@@ -12,6 +12,11 @@ import { HttpError } from '../middleware/errorHandler.js';
 import { Ball, type IBall } from '../models/Ball.js';
 import { Match, type MatchDocument, type TeamInfo } from '../models/Match.js';
 import type { BallBroadcastEvent, MatchBus } from '../ws/bus.js';
+import {
+  getLeaderboard,
+  lockOverPredictions,
+  settleOverPredictions,
+} from './predictionService.js';
 
 export interface SimulatorOptions {
   bus: MatchBus;
@@ -187,26 +192,35 @@ export class MatchSimulator {
   }
 
   /**
-   * Phase 6 hook: synchronously closes an over in server state BEFORE its first ball
-   * is saved or broadcast. Phase 6 will also lock pending Prediction docs and emit
-   * `prediction_locked` right here.
+   * Synchronously closes an over in server state BEFORE its first ball
+   * is saved or broadcast, locks pending Prediction docs, and emits prediction_locked.
    */
   private async closeOverBeforeBall(
     matchId: string,
-    _cycle: number,
+    cycle: number,
     innings: 1 | 2,
     over: number,
   ): Promise<void> {
+    const lockedAt = new Date();
     await Match.updateOne(
       { matchId },
       {
         $set: {
           closedInnings: innings,
           closedThroughOver: over,
-          updatedAt: new Date(),
+          updatedAt: lockedAt,
         },
       },
     );
+    await lockOverPredictions(matchId, cycle, innings, over, lockedAt);
+    this.bus.publish(matchId, {
+      type: 'prediction_locked',
+      matchId,
+      cycle,
+      innings,
+      over,
+      lockedAt: lockedAt.toISOString(),
+    });
   }
 
   /**
@@ -383,6 +397,30 @@ export class MatchSimulator {
       }
 
       this.bus.publish(match.matchId, ballEvent);
+
+      if (delivery.isEndOfOver) {
+        const settled = await settleOverPredictions(
+          match.matchId,
+          nextCycle,
+          delivery.innings,
+          delivery.over,
+          delivery.isEndOfInnings,
+        );
+        const leaderboard = await getLeaderboard(match.matchId);
+        this.bus.publish(match.matchId, {
+          type: 'leaderboard',
+          matchId: match.matchId,
+          scope: 'all_cycles',
+          settledOver: {
+            cycle: nextCycle,
+            innings: delivery.innings,
+            over: delivery.over,
+            actualRuns: settled.actualRuns,
+            actualBucket: settled.actualBucket,
+          },
+          leaderboard,
+        });
+      }
 
       return { ball: ballEvent, scoreboard };
     } finally {

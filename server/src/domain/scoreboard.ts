@@ -380,6 +380,7 @@ export function deriveScoreboard(
 export function getOpenPredictionWindow(
   scoreboard: Pick<Scoreboard, 'innings' | 'legalBalls' | 'isInningsComplete' | 'isMatchComplete'>,
   oversLimit = 20,
+  closedState?: { closedInnings: 1 | 2; closedThroughOver: number },
 ): { innings: 1 | 2; over: number } {
   if (scoreboard.isMatchComplete) {
     return { innings: 1, over: 1 };
@@ -387,8 +388,17 @@ export function getOpenPredictionWindow(
   if (scoreboard.isInningsComplete) {
     return scoreboard.innings === 1 ? { innings: 2, over: 1 } : { innings: 1, over: 1 };
   }
+  if (closedState && closedState.closedInnings === scoreboard.innings) {
+    const nextOver = closedState.closedThroughOver + 1;
+    if (nextOver > oversLimit) {
+      return scoreboard.innings === 1 ? { innings: 2, over: 1 } : { innings: 1, over: 1 };
+    }
+    return { innings: scoreboard.innings, over: nextOver };
+  }
+  if (scoreboard.legalBalls === 0 && (!closedState || closedState.closedThroughOver === 0)) {
+    return { innings: scoreboard.innings, over: 1 };
+  }
   const completedOvers = Math.floor(scoreboard.legalBalls / 6);
-  // Current over is completedOvers + 1 (if started, next unstarted is completedOvers + 2)
   const nextOver = completedOvers + 2;
   if (nextOver > oversLimit) {
     return scoreboard.innings === 1 ? { innings: 2, over: 1 } : { innings: 1, over: 1 };

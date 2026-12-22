@@ -43,6 +43,9 @@ async function start(): Promise<void> {
       jwtSecret: env.JWT_SECRET,
       simulators,
     },
+    predictions: {
+      jwtSecret: env.JWT_SECRET,
+    },
   });
   const server = http.createServer(app);
   const wss = attachWebSocketHub(server, {
